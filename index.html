@@ -58,7 +58,10 @@ svg{display:block;flex:none}
 .brand svg{opacity:.8}
 .brand::after{content:" ·"}
 .bar h1{margin:0;font:700 15px/1.3 var(--f-ui)}
-.bar p{margin:0;font-size:12px;opacity:.75;text-align:right;white-space:nowrap}
+.bar p{margin:0;font-size:12px;opacity:.75;text-align:right;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.bar-in>div{flex:none;max-width:70%}
+input[type=search]{-webkit-appearance:none;appearance:none}
+input::-webkit-search-decoration,input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
 .banner{background:var(--danger);color:#fff;font-size:14px;padding:8px 16px;text-align:center}
 
 main{max-width:640px;margin:0 auto;padding:16px 16px calc(var(--nav-h) + 96px + env(safe-area-inset-bottom))}
@@ -84,6 +87,7 @@ main{max-width:640px;margin:0 auto;padding:16px 16px calc(var(--nav-h) + 96px + 
 .tsec{margin:16px 2px 6px}
 .tsec h2{font-size:15px;color:var(--ink-2)}
 .about{text-align:center;font-size:12px;color:var(--ink-2);margin:20px 0 0}
+.about a{color:inherit;text-decoration:underline}
 /* turmas */
 .tmrow{padding:0 6px 0 0;gap:0;min-height:58px}
 .tmgo{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:8px 10px 8px 16px;text-align:left;min-height:58px}
@@ -275,9 +279,9 @@ select{width:100%;min-height:50px;border:1.5px solid var(--line);border-radius:v
 .filters{display:flex;gap:8px;overflow-x:auto;margin:12px -16px 12px;padding:0 16px 2px;scrollbar-width:none}
 .filters::-webkit-scrollbar{display:none}
 .filters button{flex:none;min-height:40px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--surface);font-size:15px;font-weight:600;display:flex;align-items:center;gap:6px}
-.filters button span{font:700 17px/1 var(--f-num);color:var(--ink-2)}
+.filters button span{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--surface-2);font:700 13px/1 var(--f-ui);font-variant-numeric:tabular-nums;color:var(--ink-2)}
 .filters button.on{background:var(--grama);border-color:var(--grama);color:var(--on-grama)}
-.filters button.on span{color:var(--on-grama);opacity:.8}
+.filters button.on span{color:var(--on-grama);background:rgba(255,255,255,.18)}
 
 /* ---------- botões ---------- */
 .btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:52px;border-radius:var(--r-md);font-weight:700;font-size:16px;padding:0 16px}
@@ -596,7 +600,7 @@ button.pcol:active{background:var(--surface-2)}
 .divl{padding:8px 16px 6px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-2);background:var(--surface-2);border-top:1px solid var(--line)}
 .saldo{background:var(--grama);color:var(--on-grama);border-radius:var(--r-lg);padding:16px 18px;margin-bottom:12px}
 .saldo span{font-size:13px;opacity:.8;font-weight:600}
-.saldo b{display:block;font:700 46px/1.05 var(--f-num);margin:4px 0 6px;font-variant-numeric:tabular-nums;padding-top:3px}
+.saldo b{display:block;overflow-wrap:anywhere;font:700 46px/1.05 var(--f-num);margin:4px 0 6px;font-variant-numeric:tabular-nums;padding-top:3px}
 .saldo b.neg{color:#FF9C8F}
 .saldo small{font-size:13px;opacity:.85}
 .quick{display:flex;gap:8px}
@@ -737,6 +741,9 @@ const CAT={
 };
 const MESES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 const r2=x=>Math.round(x*100)/100;
+/* limites: nomes curtos, valores até R$ 99.999,99 */
+const NMAX=30, DMAX=60, MAXV=99999.99;
+const capV=x=>Math.max(-MAXV,Math.min(MAXV,x));
 const brl=v=>(v<0?'−':'')+'R$ '+Math.abs(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const brlS=v=>(v>0?'+':'')+brl(v);
 const curYM=()=>today().slice(0,7);
@@ -746,14 +753,22 @@ const ymShort=ym=>MESES[+ym.slice(5,7)-1].slice(0,3)+'/'+ym.slice(2,4);
 const dShort=d=>d.slice(8,10)+'/'+d.slice(5,7);
 const dLong=d=>d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
 const dayOffset=k=>{const x=new Date();x.setDate(x.getDate()+k);return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate());};
-const parseMoney=v=>{const t=String(v??'').trim().replace(/^r\$\s*/i,'');if(!t)return 0;return t.includes(',')?+t.replace(/\./g,'').replace(',','.'):+t;};
+const parseMoney=v=>{
+  let t=String(v??'').trim().replace(/^r\$\s*/i,'').replace(/\s/g,'');if(!t)return 0;
+  const neg=/^[-−]/.test(t);if(neg)t=t.slice(1);
+  let n;
+  if(/^(\d{1,3}(\.\d{3})+|\d+)(,\d{1,2})?$/.test(t))n=+t.replace(/\./g,'').replace(',','.');
+  else if(/^\d+\.\d{1,2}$/.test(t))n=+t;
+  else return NaN;
+  return neg?-n:n;
+};
 /* um lançamento: id, data, valor (+ entrada, − saída), categoria, atleta (id e nome guardado), mês de referência da mensalidade, descrição */
 function txClean(x,ids){
   const d=/^\d{4}-\d\d-\d\d$/.test(x.d)?x.d:today();
   const cat=CAT[x.cat]?x.cat:((+x.v||0)>=0?'entrada':'despesa');
-  const v=r2(Math.abs(+x.v||0))*(CAT[cat].in?1:-1);
+  const v=r2(Math.min(MAXV,Math.abs(+x.v||0)))*(CAT[cat].in?1:-1);
   const pid=(x.pid!=null&&x.pid!==''&&(!ids||ids.has(+x.pid)))?+x.pid:null;
-  const t={id:+x.id||0,d,v,cat,pid,nome:String(x.nome||''),desc:String(x.desc||'')};
+  const t={id:+x.id||0,d,v,cat,pid,nome:String(x.nome||'').slice(0,NMAX),desc:String(x.desc||'').slice(0,DMAX)};
   if(cat==='mens')t.ref=/^\d{4}-\d\d$/.test(x.ref)?x.ref:d.slice(0,7);
   return t;
 }
@@ -783,7 +798,7 @@ function sanitize(d){
   s.players=(Array.isArray(s.players)?s.players:[]).filter(p=>p&&p.name).map(p=>{
     const pos=POS.includes(p.pos)?p.pos:'M';
     const pos2=(pos!=='G'&&LINE.includes(p.pos2)&&p.pos2!==pos)?p.pos2:null;
-    return {id:+p.id,name:String(p.name),level:[1,2,3,4].includes(+p.level)?+p.level:2,pos,pos2,guest:!!p.guest};
+    return {id:+p.id,name:String(p.name).slice(0,NMAX),level:[1,2,3,4].includes(+p.level)?+p.level:2,pos,pos2,guest:!!p.guest};
   });
   const ids=new Set(s.players.map(p=>p.id));
   s.rules=(Array.isArray(s.rules)?s.rules:[]).filter(r=>ids.has(r.a)&&ids.has(r.b)&&r.a!==r.b).map(r=>({a:r.a,b:r.b,t:r.t==='tog'?'tog':'sep'}));
@@ -815,7 +830,7 @@ function sanitize(d){
   if(!s.evals||typeof s.evals!=='object'||Array.isArray(s.evals))s.evals={};
   /* caixa */
   const f=(s.fin&&typeof s.fin==='object')?s.fin:{}, bf=blankFin(), cfg=Object.assign({},bf.cfg,f.cfg||{});
-  Object.keys(bf.cfg).forEach(k=>{cfg[k]=r2(+cfg[k]||0);});
+  Object.keys(bf.cfg).forEach(k=>{cfg[k]=r2(capV(+cfg[k]||0));});
   const tx=(Array.isArray(f.tx)?f.tx:[]).filter(x=>x&&typeof x==='object').map(x=>txClean(x,ids));
   let next=Math.max(+f.nextTx||1,...tx.map(t=>t.id+1));
   tx.forEach(t=>{if(!t.id)t.id=next++;});
@@ -1162,7 +1177,7 @@ const navOf=t=>['regras','dados'].includes(t)?'jogadores':t;
 const SUBT=[['jogadores','Lista'],['regras','Regras'],['dados','Dados']];
 const subnav=()=>`<div class="seg subnav" role="tablist">${SUBT.map(([k,n])=>`<button role="tab" aria-selected="${tab===k}" class="${tab===k?'on':''}" data-a="tab" data-tab="${k}">${n}</button>`).join('')}</div>`;
 const fab=(a,label)=>`<button class="fab" data-a="${a}" aria-label="${label}">${ic('plus',28)}</button>`;
-const searchField=(ph,label)=>`<label class="field">${ic('search',20)}<input id="q" type="search" placeholder="${ph}" value="${esc(search)}" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="${label}">${search?`<button class="field-x" data-a="clearSearch" aria-label="Limpar busca">${ic('x',18)}</button>`:''}</label>`;
+const searchField=(ph,label)=>`<label class="field">${ic('search',20)}<input id="q" type="text" inputmode="search" maxlength="30" placeholder="${ph}" value="${esc(search)}" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="${label}">${search?`<button class="field-x" data-a="clearSearch" aria-label="Limpar busca">${ic('x',18)}</button>`:''}</label>`;
 const match=p=>!search.trim()||norm(p.name).includes(norm(search));
 const emptyPlayers=()=>`<div class="empty">${ic('users',40)}<b>Nenhum jogador cadastrado</b><p>Cadastre a turma uma vez. Depois, a cada jogo, é só marcar quem chegou.</p>
   <button class="btn btn-pri" data-a="newPlayer">${ic('plus',20)}Cadastrar jogador</button>
@@ -1394,7 +1409,7 @@ function resultHtml(){
   if(wt!=null)h+=card(wt,false);
   h+=`<section class="bench" data-box="b"><h3>Reserva${nx.size?'<small class="leg"><i></i>entram no próximo</small>':''}${hb('reserva','end')}</h3>${L.bench.length?`<ul>${L.bench.map((id,i)=>trow({p:P(id),r:roleOf(L,id)},{ord:i+1,next:nx.has(id)})).join('')}</ul>`:'<p class="hint" style="padding:0 16px 8px">Ninguém na reserva.</p>'}</section>`;
   h+=`<section class="qadd"><h3>${ic('plus',18)}Adição rápida${hb('qadd','end')}</h3><p class="hint">Chegou alguém agora? Entra como convidado, no fim da reserva.</p>
-    <div class="qadd-r"><input class="txt" id="qaName" placeholder="Nome" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(qaName)}"><button class="btn btn-pri" data-a="qAdd">Adicionar</button></div></section>`;
+    <div class="qadd-r"><input class="txt" id="qaName" maxlength="${NMAX}" placeholder="Nome" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(qaName)}"><button class="btn btn-pri" data-a="qAdd">Adicionar</button></div></section>`;
   h+=`<div class="row2 shr"><button class="btn btn-pri" data-a="share">${ic('share',16)}Enviar times</button><button class="btn btn-out" data-a="copy">${ic('copy',16)}Copiar</button></div>`;
   return h;
 }
@@ -1543,7 +1558,7 @@ function vDados(){
   <div class="panel"><p style="margin:0 0 12px" class="muted">Coloca ${EXEMPLO.length} jogadores de exemplo nesta turma e simula a chegada, para ver o sorteio funcionando.</p><button class="btn btn-out" data-a="demo">Carregar jogadores de exemplo</button><button class="btn btn-out" data-a="simQ">Simular chegada</button></div>
   <div class="sec"><h2>Começar do zero</h2></div>
   <div class="panel"><button class="btn btn-danger" data-a="wipe">Apagar jogadores, regras e chegada</button></div>
-  <p class="about">Sorteador de Futebol e Racha · Premiere Soccer</p>`;
+  <p class="about">Sorteador de Futebol e Racha · Premiere Soccer · <a href="privacidade.html">Privacidade</a></p>`;
 }
 
 /* ----- caixa ----- */
@@ -1624,6 +1639,7 @@ function parseTx(text){
   let val=null;
   const nums=[...t.matchAll(/(r\$\s*)?\b(\d{1,3}(?:\.\d{3})+|\d+)(?:[,.](\d{1,2}))?\b/g)];
   if((m=nums.find(x=>x[1])||nums[nums.length-1])){val=+(m[2].replace(/\./g,'')+(m[3]?'.'+m[3]:''));t=t.replace(m[0],' ');}
+  if(val!=null&&val>MAXV)return {err:'Valor muito alto. O máximo é R$ 99.999,99.'};
   const mens=/\bmensalidade/.test(t), diaria=/\b(diaria|avulso|avulsa)\b/.test(t), desc=descOf(raw,found), items=[];
   if(found.length){
     found.forEach(p=>{
@@ -1655,7 +1671,7 @@ function vCaixa(){
   const saldo=saldoAt(), ms=monthSum(curYM());
   let h=`<div class="cxw"><div class="saldo">${hb('caixa','corner')}<span>Saldo do caixa</span><b class="${saldo<0?'neg':''}">${brl(saldo)}</b><small>Neste mês: entradas ${brl(ms.ent)} · saídas ${brl(-ms.sai)}</small></div>`;
   if(F().tx.length&&Date.now()-S.lastBackup>7*864e5)h+=`<div class="alert"><p><b>Faça um backup do caixa.</b> Os lançamentos ficam só neste celular. ${S.lastBackup?'Último backup em '+new Date(S.lastBackup).toLocaleDateString('pt-BR')+'.':'Nenhum backup feito ainda.'}</p><p><button class="link" style="padding-left:0" data-a="export">Fazer backup agora</button></p></div>`;
-  h+=`<div class="quick"><label class="field">${ic('edit',16)}<input id="qtx" type="text" placeholder="Ex.: Daniel pagou" value="${esc(qtx)}" autocomplete="off" enterkeyhint="send" aria-label="Lançamento por texto"></label><button class="btn btn-pri" data-a="txParse">Lançar</button></div>
+  h+=`<div class="quick"><label class="field">${ic('edit',16)}<input id="qtx" type="text" maxlength="80" placeholder="Ex.: Daniel pagou" value="${esc(qtx)}" autocomplete="off" enterkeyhint="send" aria-label="Lançamento por texto"></label><button class="btn btn-pri" data-a="txParse">Lançar</button></div>
     <p class="hint" style="margin-top:8px">Escreva como fala: “Osni pagou diária 10”, “Renan pagou 2 meses”, “paguei a quadra”, “paguei bola 120 ontem”.</p>`;
   h+=`<div class="srow"><div class="filters" role="tablist" aria-label="Seções do caixa">${[['mens','Mensalidades'],['tx','Lançamentos'],['rep','Relatório'],['cfg','Ajustes']].map(([k,n])=>`<button role="tab" aria-selected="${cxView===k}" class="${cxView===k?'on':''}" data-a="cxView" data-v="${k}">${n}</button>`).join('')}</div>${hb({mens:'mens',tx:'tx',rep:'rep',cfg:'cxcfg'}[cxView])}</div>`;
   h+=({mens:vMens,tx:vTx,rep:vRep,cfg:vCfg})[cxView]();
@@ -1717,10 +1733,10 @@ function repCsv(ym){
 function vCfg(){
   const c=F().cfg, mv=v=>String(v).replace('.',',');
   return `<div class="panel">
-    <label class="lbl" for="cmens">Mensalidade (R$)</label><input class="txt" id="cmens" inputmode="decimal" value="${mv(c.mens)}">
-    <label class="lbl" for="cdia">Diária de convidado (R$)</label><input class="txt" id="cdia" inputmode="decimal" value="${mv(c.diaria)}">
-    <label class="lbl" for="cloc">Aluguel do local (R$)</label><input class="txt" id="cloc" inputmode="decimal" value="${mv(c.local)}">
-    <label class="lbl" for="cini">Saldo inicial do caixa (R$)</label><input class="txt" id="cini" inputmode="decimal" value="${mv(c.saldoIni)}">
+    <label class="lbl" for="cmens">Mensalidade (R$)</label><input class="txt" id="cmens" inputmode="decimal" maxlength="10" autocomplete="off" value="${mv(c.mens)}">
+    <label class="lbl" for="cdia">Diária de convidado (R$)</label><input class="txt" id="cdia" inputmode="decimal" maxlength="10" autocomplete="off" value="${mv(c.diaria)}">
+    <label class="lbl" for="cloc">Aluguel do local (R$)</label><input class="txt" id="cloc" inputmode="decimal" maxlength="10" autocomplete="off" value="${mv(c.local)}">
+    <label class="lbl" for="cini">Saldo inicial do caixa (R$)</label><input class="txt" id="cini" inputmode="decimal" maxlength="10" autocomplete="off" value="${mv(c.saldoIni)}">
     <p class="muted">São os valores sugeridos nos lançamentos novos. Mudar a mensalidade não altera o que já foi lançado. O saldo inicial é o dinheiro que já existia antes do primeiro lançamento.</p>
     <div class="actions"><button class="btn btn-pri" data-a="cfgSave">Salvar valores</button></div></div>
   <div class="sec"><h2>Backup e importação</h2></div>
@@ -1770,7 +1786,7 @@ function renderSheet(){
     const d=sheet.d;
     body=`<h3>${d.id?'Editar jogador':'Novo jogador'}</h3>
       <label class="lbl" for="fname">Nome</label>
-      <input class="txt" id="fname" value="${esc(d.name)}" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+      <input class="txt" id="fname" maxlength="${NMAX}" value="${esc(d.name)}" autocomplete="off" autocapitalize="words" enterkeyhint="done">
       <span class="lbl">Nível</span>
       <div class="seg">${[1,2,3,4].map(n=>`<button class="${d.level===n?'on':''}" data-a="dLevel" data-v="${n}" aria-pressed="${d.level===n}">${pips(n)}<small>${LEVEL_NAME[n]}</small></button>`).join('')}</div>
       <span class="lbl">Posição principal</span>
@@ -1851,9 +1867,9 @@ function renderSheet(){
       <label class="lbl" for="tcat">Tipo</label><select id="tcat">${Object.entries(CAT).map(([k,c])=>opt(k,(c.in?'Entrada · ':'Saída · ')+c.n,d.cat===k)).join('')}</select>
       ${withP?`<label class="lbl" for="tpid">Atleta${needP?'':' (opcional)'}</label><select id="tpid">${pOpts}</select>`:''}
       ${d.cat==='mens'?`<label class="lbl" for="tref">Mês da mensalidade</label><input class="txt" id="tref" type="month" value="${esc(d.ref||cxM())}">`:''}
-      <label class="lbl" for="tval">Valor (R$)</label><input class="txt" id="tval" inputmode="decimal" placeholder="0,00" value="${d.v?String(Math.abs(d.v)).replace('.',','):''}">
+      <label class="lbl" for="tval">Valor (R$)</label><input class="txt" id="tval" inputmode="decimal" maxlength="10" autocomplete="off" placeholder="0,00" value="${d.v?String(Math.abs(d.v)).replace('.',','):''}">
       <label class="lbl" for="tdate">Data</label><input class="txt" id="tdate" type="date" value="${esc(d.d)}">
-      <label class="lbl" for="tdesc">Descrição${d.cat==='despesa'||d.cat==='entrada'?'':' (opcional)'}</label><input class="txt" id="tdesc" value="${esc(d.desc||'')}" placeholder="${d.cat==='despesa'?'Ex.: Bola':''}" autocomplete="off">
+      <label class="lbl" for="tdesc">Descrição${d.cat==='despesa'||d.cat==='entrada'?'':' (opcional)'}</label><input class="txt" id="tdesc" maxlength="${DMAX}" value="${esc(d.desc||'')}" placeholder="${d.cat==='despesa'?'Ex.: Bola':''}" autocomplete="off">
       <div class="actions"><button class="btn btn-pri" data-a="txSave">${sheet.items?'OK':'Salvar'}</button>${d.id?'<button class="btn btn-danger" data-a="txDel">Apagar lançamento</button>':''}<button class="btn btn-out" data-a="txBack">${sheet.items?'Voltar':'Cancelar'}</button></div>`;
   }else if(sheet.type==='gol'&&sheet.outro){
     /* gol de quem não está no time: veio da reserva, trocou de lado ou entrou sem registrar. O gol vai para o time t. */
@@ -1952,9 +1968,9 @@ function syncTx(){
   const pv=g('tpid');
   if(pv!=null){if(pv.startsWith('n:')){d.pid=null;d.nome=pv.slice(2);}else if(pv===''){d.pid=null;d.nome='';}else{d.pid=+pv;d.nome=P(+pv).name;}}
   const r=g('tref');if(r!=null)d.ref=r;
-  const v=g('tval');if(v!=null)d.v=parseMoney(v)||0;
+  const v=g('tval');if(v!=null){const n=parseMoney(v);d.v=Number.isFinite(n)?n:NaN;}
   const dd=g('tdate');if(dd)d.d=dd;
-  const ds=g('tdesc');if(ds!=null)d.desc=ds.trim();
+  const ds=g('tdesc');if(ds!=null)d.desc=ds.trim().slice(0,DMAX);
 }
 function moveQueue(id,to){
   const from=S.queue.indexOf(id);if(from<0)return;
@@ -2218,7 +2234,7 @@ const A={
   /* adição rápida (tela do sorteio): convidado, meia, nível médio; entra na chegada e por isso no fim da reserva */
   qAdd(){
     const L=S.last;if(!L)return;
-    const name=qaName.trim().replace(/\s+/g,' ');
+    const name=qaName.trim().replace(/\s+/g,' ').slice(0,NMAX);
     if(!name){toast('Digite o nome de quem chegou.');const i=$('#qaName');if(i)i.focus();return;}
     const ja=S.players.find(p=>norm(p.name)===norm(name));
     if(ja&&S.queue.includes(ja.id)){toast(`${ja.name} já está na lista de hoje.`);return;}
@@ -2240,7 +2256,7 @@ const A={
   dGuest(){syncName();sheet.d.guest=!sheet.d.guest;renderSheet();},
   saveP(){
     syncName();
-    const d=sheet.d, name=d.name.trim().replace(/\s+/g,' ');
+    const d=sheet.d, name=d.name.trim().replace(/\s+/g,' ').slice(0,NMAX);
     if(!name){toast('Digite o nome do jogador.');$('#fname').focus();return;}
     if(S.players.some(p=>p.id!==d.id&&norm(p.name)===norm(name))){toast(`Já existe um jogador chamado ${name}.`);return;}
     let msg;
@@ -2430,6 +2446,8 @@ const A={
   },
   txSave(){
     syncTx();const d=sheet.d;
+    if(Number.isNaN(d.v)){toast('Valor inválido. Use só números, ex.: 30 ou 30,50.');$('#tval').focus();return;}
+    if(Math.abs(d.v)>MAXV){toast('Valor muito alto. O máximo é R$ 99.999,99.');$('#tval').focus();return;}
     if(!(Math.abs(d.v)>0)){toast('Informe o valor.');return;}
     if((d.cat==='mens'||d.cat==='diaria')&&d.pid==null&&!d.nome){toast('Escolha o atleta.');return;}
     if(d.cat==='mens'&&!/^\d{4}-\d\d$/.test(d.ref||'')){toast('Escolha o mês da mensalidade.');return;}
@@ -2442,7 +2460,8 @@ const A={
   txDel(){const id=sheet.d.id;closeSheet();withUndo('Lançamento apagado.',()=>{F().tx=F().tx.filter(x=>x.id!==id);});},
   cfgSave(){
     const g=id=>parseMoney($('#'+id).value), v={mens:g('cmens'),diaria:g('cdia'),local:g('cloc'),saldoIni:g('cini')};
-    if(Object.values(v).some(x=>!Number.isFinite(x))){toast('Algum valor está inválido.');return;}
+    if(Object.values(v).some(x=>!Number.isFinite(x))){toast('Algum valor está inválido. Use só números, ex.: 30 ou 30,50.');return;}
+    if(Object.values(v).some(x=>Math.abs(x)>MAXV)){toast('Valor muito alto. O máximo é R$ 99.999,99.');return;}
     withUndo('Valores salvos.',()=>{Object.assign(F().cfg,{mens:Math.max(0,r2(v.mens)),diaria:Math.max(0,r2(v.diaria)),local:Math.max(0,r2(v.local)),saldoIni:r2(v.saldoIni)});});
   },
   repShare(){shareOrCopy(repText(cxM()),'Relatório copiado.');},
@@ -2544,6 +2563,7 @@ document.addEventListener('input',e=>{
   if(e.target.id==='q'){search=e.target.value;refreshSearch();}
   if(e.target.id==='qtx')qtx=e.target.value;
   if(e.target.id==='qaName')qaName=e.target.value;
+  if(e.target.getAttribute('inputmode')==='decimal'){const el=e.target, c=el.value.replace(el.id==='cini'?/[^\d.,-]/g:/[^\d.,]/g,'');if(c!==el.value)el.value=c;}
 });
 document.addEventListener('change',e=>{
   if(e.target.id==='ra')ruleA=e.target.value;

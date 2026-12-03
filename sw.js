@@ -1,9 +1,9 @@
 /* Sorteador: guarda o app no celular para abrir sem internet.
    Ao publicar uma versão nova, aumente VERSAO. */
-const VERSAO = 'v1';
+const VERSAO = 'v3';
 const CACHE = 'sorteador-' + VERSAO;
 const ARQUIVOS = [
-  './', './index.html', './avaliacao.html', './manifest.webmanifest',
+  './', './index.html', './avaliacao.html', './privacidade.html', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-64.png'
 ];
 

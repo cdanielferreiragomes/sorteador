@@ -1,6 +1,6 @@
 /* Sorteador: guarda o app no celular para abrir sem internet.
    Ao publicar uma versão nova, aumente VERSAO. */
-const VERSAO = 'v3';
+const VERSAO = 'v4';
 const CACHE = 'sorteador-' + VERSAO;
 const ARQUIVOS = [
   './', './index.html', './avaliacao.html', './privacidade.html', './manifest.webmanifest',

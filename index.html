@@ -716,7 +716,10 @@ const EXEMPLO=[
   ['Otávio','A',null,4],['Pedro','A',null,3],['Rafael','A','M',2],['Sérgio','A',null,2],['Vini','A',null,3],
   ['Zé do Gol','M',null,2,true]
 ];
-const TEAMS=[{n:'Vermelho',c:'#D33A2C',e:'🔴'},{n:'Azul',c:'#2563C9',e:'🔵'},{n:'Amarelo',c:'#E3AE00',e:'🟡'}];
+/* cores dos coletes, na ordem em que os times são criados (até 6). tx = cor do texto sobre a cor do time */
+const TEAMS=[{n:'Vermelho',c:'#D33A2C',e:'🔴',tx:'#FFFFFF'},{n:'Azul',c:'#2563C9',e:'🔵',tx:'#FFFFFF'},{n:'Amarelo',c:'#E3AE00',e:'🟡',tx:'#1C1105'},
+  {n:'Verde',c:'#1E8E4E',e:'🟢',tx:'#FFFFFF'},{n:'Preto',c:'#2A2D31',e:'⚫',tx:'#FFFFFF'},{n:'Laranja',c:'#EE7A12',e:'🟠',tx:'#1C1105'}];
+const MAXT=TEAMS.length;
 const pips=n=>`<span class="pips" role="img" aria-label="Nível ${LEVEL_NAME[n]}">${[1,2,3,4].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</span>`;
 const posTag=(k,alt)=>`<span class="pos pos-${k}${alt?' alt':''}">${POS_NAME[k]}</span>`;
 const posTags=p=>posTag(p.pos)+(p.pos2?posTag(p.pos2,true):'');
@@ -803,7 +806,7 @@ function sanitize(d){
   const ids=new Set(s.players.map(p=>p.id));
   s.rules=(Array.isArray(s.rules)?s.rules:[]).filter(r=>ids.has(r.a)&&ids.has(r.b)&&r.a!==r.b).map(r=>({a:r.a,b:r.b,t:r.t==='tog'?'tog':'sep'}));
   s.queue=[...new Set((Array.isArray(s.queue)?s.queue:[]).filter(id=>ids.has(id)))];
-  s.nTeams=[2,3].includes(+s.nTeams)?+s.nTeams:2;
+  s.nTeams=Number.isInteger(+s.nTeams)&&+s.nTeams>=2&&+s.nTeams<=MAXT?+s.nTeams:2;
   s.size=Math.min(11,Math.max(4,+s.size||9));
   s.tMin=Math.min(60,Math.max(3,Math.round(+s.tMin)||10));
   s.penN=[1,2,3,4,5].includes(+s.penN)?+s.penN:3;
@@ -814,6 +817,7 @@ function sanitize(d){
   if(s.last){
     const L=s.last, T=(L.teams||[]).length, pl=Array.isArray(L.play)?L.play.map(Number):[];
     L.play=pl.length===2&&pl[0]!==pl[1]&&pl.every(t=>t>=0&&t<T)?pl:[0,1];
+    L.wait=filaLimpa(L.wait,L.play,T);
     L.jogo=Math.max(1,Math.floor(+L.jogo||1));
     L.hist=Array.isArray(L.hist)?L.hist.filter(h=>h&&h.p>=0&&h.p<T):[];
     L.jogos=L.jogos&&typeof L.jogos==='object'&&!Array.isArray(L.jogos)?L.jogos:{};
@@ -935,7 +939,7 @@ function run(){
   const T=S.nTeams, pl=plan(), sel=pl.sel;
   if(sel.length<T*2)return {err:`Marque a chegada de pelo menos ${T*2} jogadores para sortear ${T} times.`};
   const {teams,roles}=balance(sel,T,new Set(pl.selG.map(p=>p.id)));
-  return {teams,roles,bench:pl.bench.map(p=>p.id),short:Math.max(0,T*(S.size-1)-pl.selL.length),sig:sigOf(pl),at:Date.now(),play:[0,1],jogo:1,hist:[],gols:[],ult:[],pen:[]};
+  return {teams,roles,bench:pl.bench.map(p=>p.id),short:Math.max(0,T*(S.size-1)-pl.selL.length),sig:sigOf(pl),at:Date.now(),play:[0,1],wait:filaLimpa(null,[0,1],T),jogo:1,hist:[],gols:[],ult:[],pen:[]};
 }
 /* divide sel em T times equilibrados. gIds = quem vai no gol (vêm primeiro em sel).
    grp (opcional) = de que grupo veio cada um: o sorteio tenta dividir cada grupo igualmente entre os times */
@@ -1049,9 +1053,18 @@ function evaluate(L,ess){
 }
 
 /* ================= quem perdeu sai ================= */
-/* L.play = os 2 times em campo. Com 3 times, o que está fora é o próximo a entrar. */
+/* L.play = os 2 times em campo. L.wait = a fila dos times de fora (com 3 ou mais times): o 1º da fila entra no lugar de quem perder,
+   e o time que perdeu (refeito com a reserva) vai para o fim da fila. */
 const playOf=L=>L.play||[0,1];
-const waitOf=L=>L.teams.map((_,t)=>t).find(t=>!playOf(L).includes(t));
+/* fila válida: só times que existem e não estão em campo, sem repetir; quem faltar entra no fim, na ordem dos times */
+function filaLimpa(w,play,T){
+  const f=[...new Set((Array.isArray(w)?w:[]).map(Number))].filter(t=>Number.isInteger(t)&&t>=0&&t<T&&!play.includes(t));
+  for(let t=0;t<T;t++)if(!play.includes(t)&&!f.includes(t))f.push(t);
+  return f;
+}
+const waitList=L=>filaLimpa(L.wait,playOf(L),L.teams.length);
+const waitOf=L=>waitList(L)[0];
+const filaTxt=i=>i===0?'Próximo':`${i+1}º na fila`;
 const chegou=id=>{const i=S.queue.indexOf(id);return i<0?1e9:i;};
 const isGk=id=>P(id).pos==='G';
 /* quem chegou depois do sorteio entra no fim da reserva; quem saiu da chegada sai da reserva */
@@ -1100,12 +1113,12 @@ function papeis(ids,alvo,L){
 function trocar(k){
   const L=S.last;syncBench(L);
   const x=trocaPlan(L,k), play=playOf(L), venc=play.find(t=>t!==k);
-  const prev={teams:L.teams.map(t=>t.slice()),bench:L.bench.slice(),play:play.slice(),short:L.short||0,roles:Object.assign({},L.roles),jogos:Object.assign({},L.jogos),ult:(L.ult||[]).slice()};
+  const prev={teams:L.teams.map(t=>t.slice()),bench:L.bench.slice(),play:play.slice(),wait:waitList(L),short:L.short||0,roles:Object.assign({},L.roles),jogos:Object.assign({},L.jogos),ult:(L.ult||[]).slice()};
   L.jogos=L.jogos||{};x.emCampo.forEach(id=>{L.jogos[id]=(L.jogos[id]||0)+1;});
   Object.assign(L.roles,papeis(x.novo,L.teams[venc],L));
   if(x.g!=null)L.roles[x.g]='G';
   L.teams[k]=x.novo;L.bench=x.bench;
-  if(x.w!=null)L.play=play.map(t=>t===k?x.w:t);
+  if(x.w!=null){L.wait=waitList(L).filter(t=>t!==x.w).concat([k]);L.play=play.map(t=>t===k?x.w:t);}
   L.short=Math.max(0,S.size-1-x.novo.filter(id=>!isGk(id)).length);
   L.hist.push({j:L.jogo,p:k,prev,pl:play.slice(),gols:(L.gols||[]).slice(),pen:(L.pen||[]).slice(),penIni:L.penIni===1?1:0,penN:L.penN||null,rs:L.rs===L.jogo,tm:L.t?tElapsed(L):null});
   L.gols=[];L.pen=[];L.penIni=0;L.penN=null;L.t=null;L.ult=(L.ult||[]).filter(id=>!x.saem.includes(id));
@@ -1115,7 +1128,7 @@ function trocar(k){
 /* tirou o time errado: volta ao jogo anterior como estava antes da troca */
 function voltarTroca(){
   const L=S.last, h=L.hist.pop();
-  Object.assign(L,{teams:h.prev.teams,bench:h.prev.bench,play:h.prev.play,short:h.prev.short,roles:h.prev.roles,jogos:h.prev.jogos||{},jogo:h.j,gols:(h.gols||[]).slice(),pen:(h.pen||[]).slice(),penIni:h.penIni===1?1:0,penN:h.penN||null,rs:h.rs?h.j:0,t:h.tm!=null?{run:false,base:+h.tm,since:0}:null,ult:(h.prev.ult||[]).slice()});
+  Object.assign(L,{teams:h.prev.teams,bench:h.prev.bench,play:h.prev.play,wait:h.prev.wait||null,short:h.prev.short,roles:h.prev.roles,jogos:h.prev.jogos||{},jogo:h.j,gols:(h.gols||[]).slice(),pen:(h.pen||[]).slice(),penIni:h.penIni===1?1:0,penN:h.penN||null,rs:h.rs?h.j:0,t:h.tm!=null?{run:false,base:+h.tm,since:0}:null,ult:(h.prev.ult||[]).slice()});
   L.teams=L.teams.map(T=>T.filter(x=>S.queue.includes(x)));
   syncBench(L);
 }
@@ -1154,9 +1167,9 @@ const HELP={
   demo:{t:'Experimentar',b:['Os jogadores de exemplo servem só para conhecer o app. Depois, apague em Jogadores › Dados › Começar do zero e cadastre a sua turma.']},
   fila:{t:'Ordem de chegada',b:['Digite o nome no campo de busca ou toque em quem chegou na lista de baixo. A ordem em que você marca é a ordem de chegada.','Os primeiros entram no 1º jogo. Número cinza: está na reserva.',`Para mudar a ordem, segure ${GRIP} e arraste, ou toque no número e escolha a nova posição.`,'O × tira o jogador da chegada; ele volta para “Ainda não chegaram”.','A ordem zera sozinha a cada novo dia. “Zerar ordem” apaga na hora.']},
   ausentes:{t:'Ainda não chegaram',b:['Toque no nome de quem chegou: ele vai para o fim da ordem de chegada.','Os convidados ficam separados, no fim da lista.','Jogador novo? Use o botão + para cadastrar e já marcar a chegada.','Toque no título para esconder ou mostrar a lista.']},
-  cfg:{t:'Ajustes do sorteio',b:['Quantos times: com 3, um time espera de fora e entra no lugar de quem perder.','Jogadores por time: conta o goleiro. Quem passar disso fica na reserva, pela ordem de chegada.','Tempo de cada jogo: com o cronômetro ligado, o apito toca no fim e depois a cada 5 minutos.','Máximo de jogos seguidos: o time que chega no limite sai, mesmo ganhando.','Mostrar níveis: exibe a força de cada time.','O sorteio equilibra posição e nível e cumpre as regras de “nunca juntos” e “sempre juntos”.']},
+  cfg:{t:'Ajustes do sorteio',b:['Quantos times: de 2 a 6. Com 3 ou mais, os times de fora esperam numa fila: o primeiro entra no lugar de quem perder, e quem perdeu vai para o fim da fila.','Jogadores por time: conta o goleiro. Quem passar disso fica na reserva, pela ordem de chegada.','Tempo de cada jogo: com o cronômetro ligado, o apito toca no fim e depois a cada 5 minutos.','Máximo de jogos seguidos: o time que chega no limite sai, mesmo ganhando.','Mostrar níveis: exibe a força de cada time.','O sorteio equilibra posição e nível e cumpre as regras de “nunca juntos” e “sempre juntos”.']},
   jogo:{t:'Jogo em andamento',b:['GOL marca o gol do time e pergunta quem fez. Dá para deixar sem autor ou marcar gol contra.','O botão − ao lado do placar anula o último gol daquele time.','Iniciar jogo liga o cronômetro: os gols ganham o minuto e o apito toca no fim do tempo.','“Perdeu”: confirma quem sai. Entram os próximos da reserva, pela ordem de chegada, e quem saiu vai para o fim da fila.','Jogo empatado: se a turma quiser, use Pênaltis para decidir.','A partir do 2º jogo, antes de começar, dá para resortear só os 2 times que vão jogar.','Trocou errado? “Voltar ao jogo anterior” desfaz a troca.','Resumo do dia: placares, artilharia e jogos de cada um, pronto para o WhatsApp.']},
-  times:{t:'Times',b:['Para trocar dois jogadores, toque em um e depois no outro. Vale entre os times e com a reserva.','Segure o nome por 1,5 segundo quando alguém for embora: ele sai e o primeiro da reserva entra no lugar.','Com 3 times, o selo “Próximo” mostra quem entra no próximo jogo.','O número antes do nome mostra quantos jogos cada um já fez hoje.']},
+  times:{t:'Times',b:['Para trocar dois jogadores, toque em um e depois no outro. Vale entre os times e com a reserva.','Segure o nome por 1,5 segundo quando alguém for embora: ele sai e o primeiro da reserva entra no lugar.','Com 3 times ou mais, o selo “Próximo” mostra quem entra no próximo jogo; os outros mostram a posição na fila.','O número antes do nome mostra quantos jogos cada um já fez hoje.']},
   reserva:{t:'Reserva',b:['É a fila de quem espera, pela ordem de chegada. A marca verde mostra quem entra no próximo jogo.',`Segure ${GRIP} e arraste para mudar a ordem ou levar alguém para um time.`,'Toque no número para escolher a nova posição na fila.','Segure o nome por 1,5 segundo se a pessoa foi embora.']},
   qadd:{t:'Adição rápida',b:['Chegou alguém com o jogo rolando? Digite o nome e toque em Adicionar.','A pessoa entra como convidado, no fim da reserva, sem mexer nos times.','Depois, em Jogadores, dá para completar posição e nível.']},
   jogadores:{t:'Jogadores',b:['Toque no jogador para editar nome, nível e posição, ou para excluir.','O nível vai de Leve a Extra forte. O sorteio usa o nível para equilibrar os times.','“Também joga de”: com uma segunda posição, o sorteio escala o jogador onde o time mais precisa.','Convidado paga diária no caixa e fica no fim das listas.','Use os filtros para ver só uma posição ou só os convidados.']},
@@ -1371,7 +1384,7 @@ function jogoHtml(L){
   /* placar de TV: nomes nas pontas, placar no meio, um GOL embaixo de cada time (quem fez o gol fica só no Resumo do dia) */
   const nome=(t,r)=>`<div class="tn${r?' r':''}">${r?TEAMS[t].n:''}<span class="bib" style="--tc:${TEAMS[t].c}" aria-hidden="true"></span>${r?'':TEAMS[t].n}</div>`;
   const menos=(t,i)=>`<button class="tv-m" data-a="golMenos" data-v="${t}" aria-label="Anular o último gol do ${TEAMS[t].n}"${sc[i]?'':' disabled'}>${ic('minus',14)}</button>`;
-  const gol=t=>`<button class="tv-gol" style="--tc:${TEAMS[t].c};--tx:${t===2?'#1C1105':'#FFFFFF'}" data-a="gol" data-v="${t}" aria-label="Gol do ${TEAMS[t].n}">${ic('ball',20)}GOL</button>`;
+  const gol=t=>`<button class="tv-gol" style="--tc:${TEAMS[t].c};--tx:${TEAMS[t].tx}" data-a="gol" data-v="${t}" aria-label="Gol do ${TEAMS[t].n}">${ic('ball',20)}GOL</button>`;
   const placar=`<div class="tv"><div class="l2">${gol(play[0])}${gol(play[1])}</div><div class="l1">${nome(play[0],false)}<div class="sc">${menos(play[0],0)}<b aria-live="polite" aria-label="${sc[0]} gols">${sc[0]}</b><i aria-hidden="true">×</i><b aria-live="polite" aria-label="${sc[1]} gols">${sc[1]}</b>${menos(play[1],1)}</div>${nome(play[1],true)}</div></div>`;
   const lostBtn=(t,i,sug)=>`<button class="btn lost${sug?' sug':''}" style="--tc:${TEAMS[t].c}" data-a="perdeu" data-v="${t}"><span class="bib" aria-hidden="true"></span><span class="lt">${TEAMS[t].n} perdeu<small class="seq${lim[i]?' lim':''}">${seqTxt(sq[i])}${lim[i]?' · sai':''}</small></span></button>`;
   /* pênaltis decididos: o jogo acabou, então mostra quem ganhou e deixa só o outro time para sair */
@@ -1393,7 +1406,7 @@ function resultHtml(){
   const L=S.last;
   const w=evaluate(L,L.jogo>1);
   const stale=L.sig!==sigOf(plan());
-  const wt=waitOf(L), nx=proximos(L);
+  const fila=waitList(L), nx=proximos(L);
   let h=jogoHtml(L);
   if(stale&&L.jogo===1)h+=`<div class="alert" style="margin-top:12px"><p>A chegada mudou depois do sorteio.</p></div>`;
   if(w.length)h+=`<div class="alert" style="margin-top:12px">${w.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`;
@@ -1402,11 +1415,11 @@ function resultHtml(){
   const card=(t,cmp)=>{
     const ps=sortTeam(L.teams[t],L);
     const sum=ps.reduce((s,x)=>s+(x.r==='G'?0:x.p.level),0);
-    return `<section class="team" data-box="${t}" style="--tc:${TEAMS[t].c}"><div class="team-h"><span class="bib" aria-hidden="true"></span><h3>${TEAMS[t].n}</h3>${wt!=null&&!cmp?`<span class="tstate${t===wt?'':' on'}">${t===wt?'Próximo':'Em campo'}</span>`:''}${S.showLevels?`<span class="team-sum" aria-label="Soma de níveis ${sum}">${sum}</span>`:''}</div>
+    return `<section class="team" data-box="${t}" style="--tc:${TEAMS[t].c}"><div class="team-h"><span class="bib" aria-hidden="true"></span><h3>${TEAMS[t].n}</h3>${!cmp&&fila.includes(t)?`<span class="tstate${fila.indexOf(t)?'':' on'}">${filaTxt(fila.indexOf(t))}</span>`:''}${S.showLevels?`<span class="team-sum" aria-label="Soma de níveis ${sum}">${sum}</span>`:''}</div>
 <ul>${ps.map(x=>trow(x,{cmp})).join('')}</ul></section>`;
   };
   h+=`<div class="sec tsec"><h2>Times${hb('times')}</h2></div><div class="duo">${playOf(L).map(t=>card(t,true)).join('')}</div>`;
-  if(wt!=null)h+=card(wt,false);
+  fila.forEach(t=>{h+=card(t,false);});
   h+=`<section class="bench" data-box="b"><h3>Reserva${nx.size?'<small class="leg"><i></i>entram no próximo</small>':''}${hb('reserva','end')}</h3>${L.bench.length?`<ul>${L.bench.map((id,i)=>trow({p:P(id),r:roleOf(L,id)},{ord:i+1,next:nx.has(id)})).join('')}</ul>`:'<p class="hint" style="padding:0 16px 8px">Ninguém na reserva.</p>'}</section>`;
   h+=`<section class="qadd"><h3>${ic('plus',18)}Adição rápida${hb('qadd','end')}</h3><p class="hint">Chegou alguém agora? Entra como convidado, no fim da reserva.</p>
     <div class="qadd-r"><input class="txt" id="qaName" maxlength="${NMAX}" placeholder="Nome" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(qaName)}"><button class="btn btn-pri" data-a="qAdd">Adicionar</button></div></section>`;
@@ -1421,8 +1434,8 @@ function vTimes(){
     return `<div class="topo"><button class="cfg-bar" data-a="cfg" aria-expanded="false" aria-label="Ajustes do sorteio">${S.nTeams} times · ${S.size}${ic('down',18)}</button>${cta(true)}</div>`+resultHtml();
   }
   let h=`${S.last?`<button class="cfg-bar cfg-open" data-a="cfg" aria-expanded="true">Ajustes${ic('up',18)}</button>`:''}<div class="panel cfgp">${hb('cfg','corner')}
-    <span class="lbl">Quantos times</span>
-    <div class="seg">${[2,3].map(n=>`<button class="${S.nTeams===n?'on':''}" data-a="setT" data-v="${n}">${n} times</button>`).join('')}</div>
+    <div class="prow" style="margin-top:0"><span class="lbl">Quantos times<small>${S.nTeams>2?`2 em campo, ${S.nTeams-2} na fila`:'os 2 jogam'}</small></span>
+    <div class="stepper"><button data-a="nt" data-v="-1" aria-label="Um time a menos"${S.nTeams<=2?' disabled':''}>${ic('minus',18)}</button><b aria-live="polite">${S.nTeams}</b><button data-a="nt" data-v="1" aria-label="Um time a mais"${S.nTeams>=MAXT?' disabled':''}>${ic('plus',18)}</button></div></div>
     <div class="prow"><span class="lbl">Jogadores por time<small>com goleiro</small></span>
     <div class="stepper"><button data-a="sz" data-v="-1" aria-label="Menos um jogador"${S.size<=4?' disabled':''}>${ic('minus',18)}</button><b aria-live="polite">${S.size}</b><button data-a="sz" data-v="1" aria-label="Mais um jogador"${S.size>=11?' disabled':''}>${ic('plus',18)}</button></div></div>
     <div class="prow"><span class="lbl">Tempo de cada jogo<small>apito no fim, em minutos</small></span>
@@ -1472,11 +1485,13 @@ function diaText(){
   return `⚽ ${TN()}, resumo de ${dateLabel().toLowerCase()}\n\n${j.length?j.map(jt).join('\n\n'):'Sem jogos ainda.'}${d.art.length?`\n\n🥇 *Artilharia do dia*\n${d.art.map(([id,n])=>`${P(id).name}: ${n}`).join('\n')}`:''}${d.gc.length?`\n\n*Gols contra*\n${d.gc.map(([id,n])=>`${P(id).name}${n>1?` ×${n}`:''}`).join('\n')}`:''}${(()=>{if(S.artMode!=='acum')return '';const a=artAcum();return a.g.length?`\n\n🏆 *Artilharia desde ${dLong(a.ini)}*\n${a.g.map(([n,k])=>`${n}: ${k}`).join('\n')}`:'';})()}`;
 }
 function teamsText(){
-  const L=S.last;
-  const out=L.teams.map((ids,t)=>{
+  const L=S.last, fila=waitList(L);
+  /* em campo primeiro, depois a fila de espera na ordem */
+  const out=playOf(L).concat(fila).map(t=>{const ids=L.teams[t];
     const ps=sortTeam(ids,L);
     const lines=POS.map(k=>{const n=ps.filter(x=>x.r===k).map(x=>x.p.name);return n.length?`${POS_PL[k][n.length===1?0:1].replace(/^./,c=>c.toUpperCase())}: ${n.join(', ')}`:null;}).filter(Boolean);
-    return `${TEAMS[t].e} *${TEAMS[t].n}*${waitOf(L)===t?' (próximo)':''}\n${lines.join('\n')}`;
+    const fi=fila.indexOf(t);
+    return `${TEAMS[t].e} *${TEAMS[t].n}*${fi>=0?` (${filaTxt(fi).toLowerCase()})`:''}\n${lines.join('\n')}`;
   });
   if(L.bench.length)out.push(`🪑 *Reserva, na ordem*\n${L.bench.map(id=>P(id).name).join(', ')}`);
   return `⚽ ${TN()}, times de ${dateLabel().toLowerCase()}${L.jogo>1?`, ${L.jogo}º jogo`:''}\n\n${out.join('\n\n')}`;
@@ -1939,7 +1954,7 @@ function renderSheet(){
     const li=(id,extra)=>`<li>${posTag(R[id]||roleOf(L,id))}<span class="nm">${esc(P(id).name)}</span>${extra||''}</li>`;
     const sai=x.saem.filter(id=>!x.novo.includes(id)), cor=TEAMS[k].n.toLowerCase();
     body=`<h3>${TEAMS[k].n} perdeu</h3>
-      <p class="muted" style="margin-top:-6px">${x.w==null?`O ${TEAMS[venc].n} continua em campo. Quem entra veste o colete ${cor}.`:`O ${TEAMS[x.w].n} entra para jogar contra o ${TEAMS[venc].n}. O próximo time veste o colete ${cor} e espera.`}</p>
+      <p class="muted" style="margin-top:-6px">${x.w==null?`O ${TEAMS[venc].n} continua em campo. Quem entra veste o colete ${cor}.`:`O ${TEAMS[x.w].n} entra para jogar contra o ${TEAMS[venc].n}. O próximo time veste o colete ${cor} e ${waitList(S.last).length>1?'vai para o fim da fila':'espera'}.`}</p>
       ${(()=>{const pl=playOf(L),sc=placarOf(L.gols||[],pl),i=pl.indexOf(k),a=sc[i],b=sc[1-i];return a>b?`<p class="txc-w">⚠️ O placar está ${a}×${b} para o ${TEAMS[k].n}. Confirma que ele perdeu?</p>`:'';})()}
       ${(()=>{const pl=playOf(L),mx=S.maxSeq,o=pl.find(t=>t!==k);if(!(mx>0))return '';const nk=seqOf(L,k),no=seqOf(L,o);return no>=mx&&nk<mx?`<p class="txc-w">⚠️ O ${TEAMS[o].n} está no ${no}º jogo seguido e deveria sair. Confirma que o ${TEAMS[k].n} sai?</p>`:'';})()}
       ${(()=>{const pl=playOf(L),q=penOf(L.pen,L.penIni,penNOf(L)),sc=placarOf(L.gols||[],pl);return (L.pen||[]).length&&sc[0]===sc[1]&&q.done&&pl[q.win]===k?`<p class="txc-w">⚠️ O ${TEAMS[k].n} ganhou nos pênaltis ${q.sc[q.win]} × ${q.sc[1-q.win]}. Confirma que ele perdeu?</p>`:'';})()}
@@ -2294,6 +2309,7 @@ const A={
   /* times */
   setMax(el){S.maxSeq=+el.dataset.v;save();render();},
   setT(el){S.nTeams=+el.dataset.v;artFold(S.last);S.last=null;pick=null;save();render();},
+  nt(el){const n=Math.min(MAXT,Math.max(2,S.nTeams+ +el.dataset.v));if(n===S.nTeams)return;S.nTeams=n;artFold(S.last);S.last=null;pick=null;save();render();},
   sz(el){S.size=Math.min(11,Math.max(4,S.size+ +el.dataset.v));artFold(S.last);S.last=null;pick=null;save();render();},
   lv(){S.showLevels=!S.showLevels;save();render();},
   tmin(el){S.tMin=Math.min(60,Math.max(3,S.tMin+ +el.dataset.v));save();render();},
